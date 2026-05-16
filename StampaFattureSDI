@@ -1,0 +1,123 @@
+#!/bin/bash
+#
+# StampaFattureSDI - converts Italian's SDI Electronic Invoices to PDF format
+#
+# See README.md for usage instructions.
+#
+# Copyright Ugo Paternostro 2026. Licensed under the EUPL-1.2 or later.
+#
+_PROG="StampaFattureSDI"
+DEF_OUTPUT_DIR="."
+# Specifica il percorso del file .xsl di AssoSoftware (https://www.assosoftware.it/wp-content/uploads/2025/03/FoglioStileAssoSoftware.zip)
+DEF_STYLE="${HOME}/.${_PROG}/FoglioStileAssoSoftware.xsl"
+
+TEMP=$(getopt -o 'cdho:qs:' -l 'create,debug,help,output:,quiet,style:' -n "${_PROG}" -- "$@")
+
+if [ $? -ne 0 ]
+then
+    exit 1
+fi
+
+eval set -- "$TEMP"
+unset TEMP
+
+CREATE=0
+DEBUG=0
+OUTPUT_DIR="${DEF_OUTPUT_DIR}"
+QUIET=0
+STYLE="${DEF_STYLE}"
+
+while true
+do
+    case "$1" in
+        '-c'|'--create')
+            CREATE=1
+            shift
+            continue
+        ;;
+        '-d'|'--debug')
+            DEBUG=1
+            shift
+            continue
+        ;;
+        '-h'|'--help')
+            echo
+            echo "${_PROG}: converts Italian's SDI Electronic Invoices to PDF format"
+            echo
+            echo "Usage:"
+            echo
+            echo -e "\t${_PROG} ([-h|--help]|[-c|--create] [-d|--debug] [-o|--output directory] [-q|--quiet] [-s|--style stylesheet] file...)"
+            echo
+            echo -e "\t-c|--create: create destination directory if not existant"
+            echo -e "\t-d|--debug: add debug output"
+            echo -e "\t-h|--help: prints this help and exits"
+            echo -e "\t-o|--output directory: sets output directory (default: ${DEF_OUTPUT_DIR})"
+            echo -e "\t-q|--quiet: suppress informational messages"
+            echo -e "\t-s|--style stylesheet: sets stylesheet (default: ${DEF_STYLE})"
+            echo
+            echo "Reads from stdin and writes to stdout if no filename(s) are passed, otherwise expect a filename with .xml.p7m extension and produces a same name file with .pdf extension in the specified output directory"
+            echo
+            exit 1
+        ;;
+        '-o'|'--output')
+            OUTPUT_DIR=$2
+            shift 2
+            continue
+        ;;
+        '-q'|'--quiet')
+            QUIET=1
+            shift
+            continue
+        ;;
+        '-s'|'--style')
+            STYLE=$2
+            shift 2
+            continue
+        ;;
+        '--')
+            shift
+            break
+        ;;
+        *)
+            echo 'Internal error!' >&2
+            exit 1
+        ;;
+    esac
+done
+
+if [ ${QUIET} == 1 ]
+then
+    exec 3>/dev/null
+else
+    exec 3>&2
+fi
+
+if [ $# -eq 0 ]
+then
+    eval set -- -
+fi
+
+if [ ${CREATE} == 1 ]
+then
+    mkdir -p "${OUTPUT_DIR}"
+fi
+
+for p7mfile
+do
+    [ ${DEBUG} -eq 1 ] && echo "=== ${p7mfile} ===" >&2
+
+    if [ "${p7mfile}" == "-" ]
+    then
+        if [ $# -ne 1 ]
+        then
+            echo "Multiple file names passed, but one of them is '-' (stdin). Cannot proceed." >&2
+            exit 1
+        fi
+        DSTFILE="-"
+    else
+        DSTFILE="${OUTPUT_DIR}/${p7mfile%.xml.p7m}.pdf"
+    fi
+
+    # P7M to XML to HTML to PDF oneliner ;)
+    (openssl cms -verify -noverify -nosigs -in "${p7mfile}" -binary -inform DER | xsltproc "${STYLE}" - | wkhtmltopdf - "${DSTFILE}") 2>&3
+done
